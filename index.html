@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>직업 RPG · 주간 랭킹</title>
+<style>
+:root{--bg:#f4f1ea;--card:#fff;--tx:#222;--mu:#777;--ac:#4a7c59;--bd:#ddd;--gold:#c58b00;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1c1d1b;--card:#2a2c29;--tx:#eee;--mu:#aaa;--ac:#6fae80;--bd:#444;--gold:#f0c040}}
+:root[data-theme="dark"]{--bg:#1c1d1b;--card:#2a2c29;--tx:#eee;--mu:#aaa;--ac:#6fae80;--bd:#444;--gold:#f0c040}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0 auto;background:var(--bg);color:var(--tx);font-family:-apple-system,"Noto Sans KR",sans-serif;max-width:560px;padding:14px}
+h1{font-size:20px;text-align:center;margin:6px 0 4px}
+h2{font-size:16px;margin:0 0 8px}
+.sub{text-align:center;color:var(--mu);font-size:13px;margin-bottom:12px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px;margin-bottom:12px}
+.row{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--bd)}
+.row:last-child{border:0}
+.rk{width:28px;font-weight:700;text-align:center}
+.nm{flex:1;min-width:0}
+.nm small{color:var(--mu);display:block}
+.pt{font-weight:700;white-space:nowrap}
+.gd{color:var(--gold);white-space:nowrap;font-size:13px}
+button,input,select{font:inherit;border:1px solid var(--bd);background:var(--card);color:var(--tx);border-radius:10px;padding:9px 10px}
+button{cursor:pointer}
+button:active{transform:scale(.96)}
+.pri{background:var(--ac);color:#fff;border-color:var(--ac)}
+.fl{display:flex;gap:6px;flex-wrap:wrap}
+.fl input{flex:1;min-width:90px}
+.hide{display:none}
+.msg{text-align:center;color:var(--mu);padding:20px}
+.vg{display:grid;grid-template-columns:repeat(9,1fr);border:1px solid var(--bd);border-radius:12px;overflow:hidden;margin:8px 0}
+.vc{aspect-ratio:1;display:flex;align-items:center;justify-content:center;font-size:clamp(16px,6vw,30px);background:color-mix(in srgb,var(--ac) 30%,var(--card))}
+.vc.rd{background:var(--bd)}
+.dp{display:grid;grid-template-columns:repeat(3,64px);gap:6px;justify-content:center;margin:8px 0}
+.dp button{padding:14px 0;font-size:18px}
+.vi{min-height:44px;text-align:center}
+.top{display:flex;justify-content:center;margin-bottom:10px}
+</style>
+</head>
+<body>
+<h1>🏅 직업 RPG · 주간 랭킹</h1>
+<div class="sub">직업에 맞는 일을 하면 +2점 · 매주 일요일 03:00 초기화 · 순위대로 골드 지급</div>
+<div class="top"><button id="vbtn" class="pri" onclick="toggleVillage()">🏘 마을 들어가기</button></div>
+<div id="village" class="card hide">
+<h2>마을</h2>
+<div id="lg" class="fl"><input id="lid" placeholder="아이디"><input id="lpw" type="password" placeholder="비밀번호 (처음이면 새로 정해요)" maxlength="12"><button class="pri" onclick="doLogin()">로그인</button></div>
+<div id="li" class="hide fl" style="justify-content:space-between;align-items:center"><span id="lw"></span><button onclick="doLogout()">로그아웃</button></div>
+<div class="sub" id="lm"></div>
+<div id="vmap"><div class="vg" id="vg"></div>
+<div class="vi" id="vi"></div>
+<div class="dp"><span></span><button onclick="mv(0,-1)">▲</button><span></span><button onclick="mv(-1,0)">◀</button><button onclick="mv(0,1)">▼</button><button onclick="mv(1,0)">▶</button></div></div>
+<div id="hosp" class="hide"><h2 id="ht"></h2>
+<div id="hp" style="text-align:center;font-size:64px;min-height:84px"></div>
+<div class="vi" id="hm"></div>
+<div class="fl" id="ha" style="justify-content:center"></div>
+<div class="sub" style="margin-top:8px"><span id="hu"></span>: <span id="hc">0</span>번</div>
+<div class="top"><button onclick="exitHosp()">🚪 나가기</button></div></div>
+</div>
+<div id="app"><div class="msg">불러오는 중…</div></div>
+
+<script>
+var PRIZE=[30,20,10],PART=3,STEP=2;
+var db=null,isOwner=false,students=[],cfg={shop:[]},gotS=false,gotC=false,settling=false,pick=null;
+var $=function(i){return document.getElementById(i)};
+
+function wk(ms){var t=new Date(ms+6*3600000);t.setUTCDate(t.getUTCDate()-t.getUTCDay());return t.toISOString().slice(0,10)}
+function cur(){return wk(Date.now())}
+function prev(){return wk(Date.now()-7*86400000)}
+function pts(s){return s.wk===cur()?(s.pts||0):0}
+function el(t,txt,cls){var e=document.createElement(t);if(txt!=null)e.textContent=txt;if(cls)e.className=cls;return e}
+
+function sorted(){return students.slice().sort(function(a,b){return pts(b)-pts(a)||a.name.localeCompare(b.name,"ko")})}
+
+function render(){
+  var app=$("app");app.textContent="";fillVS();
+  if(!db){app.appendChild(el("div","로그인한 상태에서 열어야 점수와 랭킹이 보여요.","msg"));return}
+  var c=el("div",null,"card");c.appendChild(el("h2","이번 주 랭킹"));
+  var list=sorted();
+  if(!list.length)c.appendChild(el("div","아직 학생이 없어요.","msg"));
+  list.forEach(function(s,i){
+    var r=el("div",null,"row");
+    if(isOwner){r.onclick=function(e){if(e.target.tagName==="BUTTON"||e.target.tagName==="INPUT")return;pick=s.id;render()};if(s.id===pick)r.style.background="color-mix(in srgb,var(--ac) 18%,var(--card))"}
+    r.appendChild(el("div",i<3?["🥇","🥈","🥉"][i]:String(i+1),"rk"));
+    var n=el("div",null,"nm");n.appendChild(document.createTextNode(s.name));n.appendChild(el("small",s.job||"직업 미정"));r.appendChild(n);
+    r.appendChild(el("div",pts(s)+"점","pt"));
+    r.appendChild(el("div","🪙"+(s.gold||0),"gd"));
+    if(isOwner){
+      var e=el("button","✎");e.onclick=function(){editName(s,n)};r.appendChild(e);
+      var k=el("button","🔑");k.onclick=function(){if(window.__k===s.id){db.doc("students/"+s.id).update({pwh:""});window.__k=null;k.textContent="🔑"}else{window.__k=s.id;k.textContent="초기화?";setTimeout(function(){window.__k=null;k.textContent="🔑"},2500)}};r.appendChild(k);
+      var x=el("button","✕");x.onclick=function(){if(window.__c===s.id){db.doc("students/"+s.id).delete();window.__c=null}else{window.__c=s.id;x.textContent="삭제?";setTimeout(function(){window.__c=null;x.textContent="✕"},2500)}};r.appendChild(x);
+    }
+    c.appendChild(r);
+  });
+  app.appendChild(c);
+  if(!isOwner)return;
+
+  
+
+  var sh=el("div",null,"card");sh.appendChild(el("h2","골드 상점"));
+  var cs=students.filter(function(x){return x.id===pick})[0];sh.appendChild(el("div",cs?"선택한 학생: "+cs.name+" (🪙"+(cs.gold||0)+")":"위 랭킹에서 학생을 눌러 선택하세요","sub"));
+  var fl=el("div",null,"fl");
+  (cfg.shop||[]).forEach(function(it,i){
+    var b=el("button",it.n+" 🪙"+it.p);
+    b.onclick=function(){var s=students.filter(function(x){return x.id===pick})[0];if(!s)return alert2("학생을 먼저 선택하세요");if((s.gold||0)<it.p)return alert2("골드가 부족해요");db.doc("students/"+s.id).update({gold:s.gold-it.p});alert2(s.name+": "+it.n+" 구매!")};
+    fl.appendChild(b);
+  });
+  if(!(cfg.shop||[]).length)fl.appendChild(el("span","상품을 추가하세요.","sub"));
+  sh.appendChild(fl);
+  var g=el("div",null,"fl");g.style.marginTop="10px";
+  var si=el("input");si.placeholder="상품 (예: 젤리)";var pi=el("input");pi.type="number";pi.placeholder="가격";pi.style.maxWidth="80px";
+  var sb=el("button","상품 추가");sb.onclick=function(){var n=si.value.trim(),p=parseInt(pi.value,10);if(!n||!(p>0))return;var l=(cfg.shop||[]).concat([{n:n,p:p}]);db.doc("meta/cfg").set(Object.assign({},cfg,{shop:l}))};
+  g.appendChild(si);g.appendChild(pi);g.appendChild(sb);sh.appendChild(g);
+  sh.appendChild(el("div","보상: 1등 "+PRIZE[0]+" · 2등 "+PRIZE[1]+" · 3등 "+PRIZE[2]+" · 그 외 점수 있는 학생 "+PART,"sub")).style.marginTop="8px";
+  app.appendChild(sh);
+  var st=el("div",null,"sub");st.id="st";app.appendChild(st);
+}
+var tmr;function alert2(t){var s=$("st");if(!s)return;s.textContent=t;clearTimeout(tmr);tmr=setTimeout(function(){s.textContent=""},2500)}
+
+function editName(s,box){
+  box.textContent="";var i=el("input");i.value=s.name;i.maxLength=10;i.style.width="100%";
+  var b=el("button","저장","pri");b.style.marginTop="4px";
+  b.onclick=function(){var v=i.value.trim();if(!v)return;db.doc("students/"+s.id).update({name:v})};
+  box.appendChild(i);box.appendChild(b);i.focus();
+}
+function add(s){db.doc("students/"+s.id).update({pts:pts(s)+STEP,wk:cur()})}
+
+function settle(){
+  if(!isOwner||!gotS||!gotC||settling)return;
+  var p=prev();if(cfg.settled===p)return;
+  settling=true;
+  var last=students.filter(function(s){return s.wk===p&&(s.pts||0)>0}).sort(function(a,b){return b.pts-a.pts||a.name.localeCompare(b.name,"ko")});
+  var ops=last.map(function(s,i){return db.doc("students/"+s.id).update({gold:(s.gold||0)+(i<3?PRIZE[i]:PART)})});
+  Promise.all(ops).then(function(){return db.doc("meta/cfg").set(Object.assign({},cfg,{settled:p}))}).catch(function(){}).then(function(){settling=false});
+}
+
+var JB={"의사":"1,1","소방관":"4,1","회사원":"7,1","사장":"7,1"},lastAward=0;
+var VX=4,VY=5,BLD={"1,1":["🏥","병원","의사와 간호사가 아픈 사람을 돌봐요."],"4,1":["🚒","소방서","소방관이 불을 끄고 사람을 구해요."],"7,1":["🏢","대기업 회사","여러 직원이 팀을 이뤄 일해요."]};
+function vdraw(){
+  var g=$("vg");g.textContent="";
+  for(var y=0;y<7;y++)for(var x=0;x<9;x++){
+    var b=BLD[x+","+y];var c=el("div",x===VX&&y===VY?"🧑":(b?b[0]:""),y>=2?"vc rd":"vc");g.appendChild(c);
+  }
+  var b2=BLD[VX+","+VY],nm=loginId||"나";
+  $("vi").textContent=b2?nm+"이(가) "+b2[1]+"에 들어왔어요! "+b2[2]:"건물 위로 걸어가 보세요. ("+nm+")";
+}
+var loginId=null,IDS=["가자미","돌고래","오미자","원숭이"];
+function fillVS(){}
+function showLogin(){
+  var s=who();$("lg").classList.toggle("hide",!!loginId);$("li").classList.toggle("hide",!loginId);
+  $("lw").textContent=loginId?"로그인: "+loginId+(s&&s.job?" · "+s.job:""):"";
+  if(!site)$("vmap").classList.toggle("hide",!loginId);
+}
+function restoreLogin(){try{loginId=localStorage.getItem("lid")||null}catch(e){}showLogin()}
+var pend=null;
+async function hashPw(pw,salt){
+  var t="jobrpg:"+pw+":"+salt;
+  try{var d=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t));return Array.prototype.map.call(new Uint8Array(d),function(x){return("0"+x.toString(16)).slice(-2)}).join("")}
+  catch(e){var h=5381;for(var i=0;i<t.length;i++)h=((h<<5)+h+t.charCodeAt(i))|0;return"f"+h}
+}
+async function doLogin(){
+  var id=$("lid").value.trim(),pw=$("lpw").value;
+  var s=students.filter(function(x){return x.name.split("(")[0]===id})[0];
+  if(!s){alert2b("없는 아이디예요.");return}
+  if(pw.length<4){alert2b("비밀번호는 4글자 이상으로 써 주세요.");return}
+  var h=await hashPw(pw,s.id);
+  if(!s.pwh){
+    if(!pend||pend.id!==id||pend.pw!==pw){pend={id:id,pw:pw};alert2b("처음이에요! 이 비밀번호로 정할까요? 같은 비밀번호로 로그인을 한 번 더 눌러 주세요.");return}
+    try{await db.doc("students/"+s.id).update({pwh:h})}catch(e){alert2b("저장에 실패했어요. 다시 해 주세요.");return}
+    pend=null;
+  }else if(s.pwh!==h){alert2b("아이디나 비밀번호가 틀렸어요.");return}
+  loginId=id;try{localStorage.setItem("lid",id)}catch(e){}$("lpw").value="";alert2b("");showLogin();vdraw();
+}
+function doLogout(){if(site)exitHosp();loginId=null;try{localStorage.removeItem("lid")}catch(e){}showLogin()}
+function alert2b(t){$("lm").textContent=t}
+function award(){
+  if(!db)return;var s=who();if(!s)return;
+  if(JB[s.job]!==VX+","+VY)return;
+  var now=Date.now();if(now-lastAward<10000){$("vi").textContent="잠깐 쉬었다가 다시 일해요!";return}
+  lastAward=now;db.doc("students/"+s.id).update({pts:pts(s)+STEP,wk:cur()});
+  $("vi").textContent=s.name+": "+s.job+" 일 완료! +"+STEP+"점";
+}
+var SITES={
+"1,1":{t:"🏥 병원 안",u:"치료한 환자",wait:"환자를 기다리는 중…",pre:"환자: ",q:" 어떤 치료를 할까요?",bad:"앗, 그 치료가 아니에요! 다시 골라 보세요.",ok:"치료 성공! 환자가 건강해졌어요",done:"😊",
+ acts:[["💉 주사","주사"],["💊 약","약"],["🩹 붕대","붕대"]],
+ items:[["🤒","열이 나요","약"],["🤕","머리를 다쳤어요","붕대"],["😷","독감이에요","주사"],["🤢","배탈이 났어요","약"],["🦵","다리를 삐었어요","붕대"]]},
+"4,1":{t:"🚒 소방서 안",u:"출동 완료",wait:"출동 신고를 기다리는 중…",pre:"신고: ",q:" 어떤 장비를 쓸까요?",bad:"앗, 그 장비가 아니에요! 다시 골라 보세요.",ok:"출동 성공! 모두 안전해요",done:"🎉",
+ acts:[["🚿 물","물"],["🧯 소화기","소화기"],["🪜 사다리","사다리"]],
+ items:[["🏠","집에 불이 났어요","물"],["🍳","주방에 기름 불이 났어요","소화기"],["🐱","고양이가 나무 위에 있어요","사다리"],["⚡","전기 불이 났어요","소화기"],["🌲","산에 불이 났어요","물"]]},
+"7,1":{t:"🏢 대기업 회사 안",u:"처리한 일",wait:"일이 들어오기를 기다리는 중…",pre:"업무: ",q:" 어떻게 처리할까요?",bad:"앗, 그 방법이 아니에요! 다시 골라 보세요.",ok:"업무 완료! 잘 처리했어요",done:"✅",
+ acts:[["🔏 도장","도장"],["📞 전화받기","전화받기"],["🤝 회의","회의"]],
+ items:[["📄","서류가 도착했어요","도장"],["📞","전화가 왔어요","전화받기"],["📊","회의 시간이에요","회의"],["📑","계약서에 서명이 필요해요","도장"],["☎️","거래처에서 연락이 왔어요","전화받기"]]}
+},site=null,siteKey="",queue=[],hTmr,sTmr,treated=0;
+function who(){return students.filter(function(x){return x.name.split("(")[0]===loginId})[0]}
+function showFront(){
+  if(!queue.length){$("hp").textContent="";$("hm").textContent=site.wait;return}
+  var p=queue[0];$("hp").textContent=p[0];$("hm").textContent=site.pre+p[1]+site.q;
+}
+function schedule(){hTmr=setTimeout(arrive,7000)}
+function arrive(){queue.push(site.items[Math.floor(Math.random()*site.items.length)]);showFront()}
+function enterSite(k){
+  siteKey=k;site=SITES[k];$("vmap").classList.add("hide");$("hosp").classList.remove("hide");
+  $("ht").textContent=site.t;$("hu").textContent=site.u;treated=0;$("hc").textContent="0";
+  var ha=$("ha");ha.textContent="";
+  site.acts.forEach(function(a){var b=el("button",a[0]);b.onclick=function(){treat(a[1])};ha.appendChild(b)});
+  queue=[];showFront();schedule();
+}
+function exitHosp(){clearTimeout(hTmr);clearTimeout(sTmr);$("hosp").classList.add("hide");$("vmap").classList.remove("hide");VX=parseInt(siteKey,10);VY=2;site=null;vdraw()}
+function treat(t){
+  if(!site||!queue.length)return;
+  if(queue[0][2]!==t){$("hm").textContent=site.bad;return}
+  queue.shift();treated++;$("hc").textContent=treated;var msg=site.ok+" "+site.done;
+  var s=who();if(s&&JB[s.job]===siteKey&&db){db.doc("students/"+s.id).update({pts:pts(s)+STEP,wk:cur()});msg+=" "+s.name+" +"+STEP+"점"}
+  $("hm").textContent=msg;$("hp").textContent=site.done;clearTimeout(sTmr);sTmr=setTimeout(showFront,1500);clearTimeout(hTmr);schedule();
+}
+function mv(dx,dy){
+  if(!loginId||!$("hosp").classList.contains("hide"))return;
+  var x=VX+dx,y=VY+dy;if(x<0||x>8||y<0||y>6)return;VX=x;VY=y;
+  if(SITES[VX+","+VY]){enterSite(VX+","+VY);return}
+  vdraw();award();
+}
+function toggleVillage(){
+  var v=$("village"),open=v.classList.contains("hide");
+  v.classList.toggle("hide",!open);$("app").classList.toggle("hide",open);
+  $("vbtn").textContent=open?"🏠 점수판으로":"🏘 마을 들어가기";
+  if(open){restoreLogin();vdraw()}
+}
+document.addEventListener("keydown",function(e){
+  if($("village").classList.contains("hide")||e.target.tagName==="INPUT"||e.target.tagName==="SELECT")return;
+  var m={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];
+  if(m){e.preventDefault();mv(m[0],m[1])}
+});
+(async function(){
+  try{
+    var user=await claude.use("user");isOwner=(user&&await user.isOwner())||false;
+    db=await claude.use("db");
+  }catch(e){db=null}
+  if(!db){render();return}
+  db.collection("students").onSnapshot(function(s){students=s.docs.map(function(d){return Object.assign({id:d.id},d.data())});gotS=true;render();settle()});
+  db.doc("meta/cfg").onSnapshot(function(s){cfg=Object.assign({shop:[]},s.data()||{});gotC=true;render();settle()});
+})();
+</script>
+</body>
+</html>
